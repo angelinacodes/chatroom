@@ -9,14 +9,8 @@ import (
 	"github.com/gorilla/websocket"
 )
 
-type Todo struct {
-	Title string
-	Completed bool
-}
-
 var (
 	store = map[string]interface{}{
-		"todos": []Todo{},
 		"clients": []*websocket.Conn{},
 		"users": make(map[string]bool),
 	}
@@ -70,31 +64,6 @@ func handleWs(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func getTodos(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Access-Control-Allow-Origin", "*")
-
-	mu.Lock()
-	result := store["todos"]
-	mu.Unlock()
-
-	json.NewEncoder(w).Encode(result)
-}
-
-func addTodos(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Access-Control-Allow-Origin", "*")
-
-	var body map[string]string
-	json.NewDecoder(r.Body).Decode(&body) //decodes POST request body
-	
-	mu.Lock()
-	currentTodo := store["todos"].([]Todo)
-	store["todos"] = append(currentTodo, Todo{Title: body["value"], Completed: false})
-	result := store["todos"]
-	mu.Unlock()
-
-	json.NewEncoder(w).Encode(result)
-}
-
 func handleAddUser(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Access-Control-Allow-Origin", "*")
 
@@ -110,7 +79,7 @@ func handleAddUser(w http.ResponseWriter, r *http.Request) {
 		store["users"] = currentUsers
 	}
 	mu.Unlock()
-	
+
 	if !exists {
 		json.NewEncoder(w).Encode(map[string]string{"message": "success"})
 	} else {
@@ -121,8 +90,6 @@ func handleAddUser(w http.ResponseWriter, r *http.Request) {
 
 func main() {
     http.HandleFunc("/", handleHome)
-	http.HandleFunc("/todos", getTodos)
-	http.HandleFunc("/todos/add", addTodos)
 	http.HandleFunc("/ws", handleWs)
 	http.HandleFunc("/user/new", handleAddUser)
 

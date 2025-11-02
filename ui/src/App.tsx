@@ -1,13 +1,24 @@
 import * as React from "react";
 import "./App.css";
 
+type Message = { message: string; username: string; channel: string };
+
+const channels = [
+  //just hardcode for now
+  "general",
+  "engineering",
+  "social",
+];
+
 function App() {
   const [ws, setWs] = React.useState<WebSocket | null>(null);
-  const [messages, setMessages] = React.useState<string[]>([]);
+  const [messages, setMessages] = React.useState<Message[]>([]);
   const [input, setInput] = React.useState<string>("");
   const [username, setUsername] = React.useState<string | null>(null);
   const [isRegistered, setIsRegistered] = React.useState<boolean>(false);
   const [error, setError] = React.useState<string>("");
+  const [selectedChannel, setSelectedChannel] =
+    React.useState<string>("general"); // bad type
 
   React.useEffect(() => {
     const socket = new WebSocket("ws://localhost:8080/ws");
@@ -17,7 +28,9 @@ function App() {
     socket.onclose = () => console.log("disconnected");
 
     socket.onmessage = (event) => {
-      setMessages((prev: string[]) => [...prev, event.data]);
+      console.log("EVENT", event.data, JSON.parse(event.data));
+
+      setMessages((prev: Message[]) => [...prev, JSON.parse(event.data)]);
     };
 
     setWs(socket);
@@ -27,8 +40,15 @@ function App() {
   }, []);
 
   const handleSendMessage = () => {
-    console.log(ws, "....");
-    ws?.send(`${username}: ${input}`); // NOTE: bad hack but works for now
+    const obj = {
+      message: input,
+      username: username,
+      channel: selectedChannel,
+    };
+    const blob = new Blob([JSON.stringify(obj, null, 2)], {
+      type: "application/json",
+    });
+    ws?.send(blob);
     setInput("");
   };
 
@@ -44,13 +64,17 @@ function App() {
         method: "POST",
         body: JSON.stringify({ name: username }),
       });
-      const parsedResult = await result.json();
+      await result.json();
       setIsRegistered(true);
     } catch (error) {
       console.error("error saving name", error);
       setError("error saving name");
     }
   };
+
+  const filteredMessages = messages.filter(
+    ({ channel }) => channel === selectedChannel
+  );
 
   if (!isRegistered) {
     return (
@@ -62,7 +86,6 @@ function App() {
             type="text"
             value={username ?? ""}
             onChange={(e) => setUsername(e.target.value)}
-            // handleKeyDown={handleSubmitUsername}
           />
           <button onClick={handleSaveUsername}>submit</button>
         </label>
@@ -74,8 +97,8 @@ function App() {
 
   return (
     <>
-      {messages.map((item: any, index: number) => (
-        <div key={index}>{item}</div>
+      {filteredMessages.map((item: any, index: number) => (
+        <div key={index}>{`${item.username}: ${item.message}`}</div>
       ))}
       <label>
         {`message: `}
@@ -87,6 +110,20 @@ function App() {
         />
         <button onClick={handleSendMessage}>send</button>
       </label>
+
+      <div>
+        {channels.map((channel) => (
+          <button
+            style={{
+              textDecoration:
+                channel === selectedChannel ? "underline" : "none",
+            }}
+            onClick={() => setSelectedChannel(channel)}
+          >
+            {channel}
+          </button>
+        ))}
+      </div>
     </>
   );
 }

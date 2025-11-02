@@ -18,6 +18,7 @@ var (
 	store = map[string]interface{}{
 		"todos": []Todo{},
 		"clients": []*websocket.Conn{},
+		"users": make(map[string]bool),
 	}
 	mu sync.Mutex
 )
@@ -94,11 +95,36 @@ func addTodos(w http.ResponseWriter, r *http.Request) {
 	json.NewEncoder(w).Encode(result)
 }
 
+func handleAddUser(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Access-Control-Allow-Origin", "*")
+
+	var body map[string]string
+	json.NewDecoder(r.Body).Decode(&body) 
+
+	mu.Lock()
+	currentUsers := store["users"].(map[string]bool)
+	nameToCheck := body["name"]
+	_, exists := currentUsers[nameToCheck]
+	if !exists {
+		currentUsers[nameToCheck] = true
+		store["users"] = currentUsers
+	}
+	mu.Unlock()
+	
+	if !exists {
+		json.NewEncoder(w).Encode(map[string]string{"message": "success"})
+	} else {
+		w.WriteHeader(http.StatusConflict)
+		json.NewEncoder(w).Encode(map[string]string{"error": "already exists"})	
+	}
+}
+
 func main() {
     http.HandleFunc("/", handleHome)
 	http.HandleFunc("/todos", getTodos)
 	http.HandleFunc("/todos/add", addTodos)
 	http.HandleFunc("/ws", handleWs)
+	http.HandleFunc("/user/new", handleAddUser)
 
     fmt.Println("Server running on http://localhost:8080")
     http.ListenAndServe(":8080", nil)

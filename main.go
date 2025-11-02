@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"net/http"
 	"sync"
+
+	"github.com/gorilla/websocket"
 )
 
 type Todo struct {
@@ -15,18 +17,56 @@ type Todo struct {
 var (
 	store = map[string]interface{}{
 		"todos": []Todo{},
-		"others": "",
+		"clients": []*websocket.Conn{},
 	}
 	mu sync.Mutex
 )
 
+var upgrader = websocket.Upgrader{
+	CheckOrigin: func(r *http.Request) bool { return true }, // Allow all origins
+}
 
 func handleHome(w http.ResponseWriter, r *http.Request) {
     fmt.Fprintln(w, "Hello, World!")
 }
 
-func getData(w http.ResponseWriter, r *http.Request) {
+func handleWs(w http.ResponseWriter, r *http.Request) {
+	conn, _ := upgrader.Upgrade(w, r, nil) //upgrade from http to ws
 
+	// add the new client
+	mu.Lock()
+	currentClients := store["clients"].([]*websocket.Conn)
+	store["clients"] = append(currentClients, conn)
+	mu.Unlock()
+
+	defer func() {
+		//remove on disconnect (this runs when ws connect is disconnected on client's end?)
+		mu.Lock()
+		currentClients := store["clients"].([]*websocket.Conn)
+		for i, c := range currentClients {
+			if(c == conn){
+				store["clients"] = append(currentClients[:i], currentClients[i+1:]...)
+				break
+			}
+		}
+		mu.Unlock()
+		conn.Close()
+	}()
+
+	//broadcasting message
+	for {
+		_, msg, err := conn.ReadMessage()
+		if err != nil {
+			break
+		}
+		mu.Lock()
+		clients := store["clients"].([]*websocket.Conn)
+		mu.Unlock()
+
+		for _, client := range clients {
+			client.WriteMessage(websocket.TextMessage, msg)
+		}
+	}
 }
 
 func getTodos(w http.ResponseWriter, r *http.Request) {
@@ -58,6 +98,7 @@ func main() {
     http.HandleFunc("/", handleHome)
 	http.HandleFunc("/todos", getTodos)
 	http.HandleFunc("/todos/add", addTodos)
+	http.HandleFunc("/ws", handleWs)
 
     fmt.Println("Server running on http://localhost:8080")
     http.ListenAndServe(":8080", nil)

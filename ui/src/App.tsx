@@ -2,46 +2,54 @@ import * as React from "react";
 import "./App.css";
 
 function App() {
-  const [todos, setTodos] = React.useState([]);
-  const [newItem, setNewItem] = React.useState("");
-
-  const handleFetchTodos = async () => {
-    const result = await fetch("http://localhost:8080/todos");
-    const parsedResult = await result.json();
-    setTodos(parsedResult);
-  };
+  const [ws, setWs] = React.useState<WebSocket | null>(null);
+  const [messages, setMessages] = React.useState<string[]>([]);
+  const [input, setInput] = React.useState<string>("");
 
   React.useEffect(() => {
-    handleFetchTodos();
+    const socket = new WebSocket("ws://localhost:8080/ws");
+
+    socket.onopen = () => console.log("ws connected");
+    socket.onerror = (error) => console.log("ws error", error);
+    socket.onclose = () => console.log("disconnected");
+
+    socket.onmessage = (event) => {
+      setMessages((prev: string[]) => [...prev, event.data]);
+    };
+
+    setWs(socket);
+
+    //unmount
+    return () => socket.close();
   }, []);
 
-  const handleAddTodo = async () => {
-    const result = await fetch("http://localhost:8080/todos/add", {
-      method: "POST",
-      body: JSON.stringify({
-        value: newItem,
-      }),
-    });
-    const parsedResult = await result.json();
-    setTodos(parsedResult);
-    setNewItem("");
+  const handleSendMessage = () => {
+    console.log(ws, "....");
+    ws?.send(input);
+    setInput("");
   };
-  console.log(todos);
+
+  const handleKeyDown = (e: React.KeyboardEvent) => {
+    if (e.key === "Enter") {
+      handleSendMessage();
+    }
+  };
 
   return (
     <>
+      {messages.map((item: any, index: number) => (
+        <div key={index}>{item}</div>
+      ))}
       <label>
-        {`Add new todo item: `}
+        {`message: `}
         <input
           type="text"
-          value={newItem}
-          onChange={(e) => setNewItem(e.target.value)}
+          value={input}
+          onChange={(e) => setInput(e.target.value)}
+          onKeyDown={handleKeyDown}
         />
-        <button onClick={handleAddTodo}>add</button>
+        <button onClick={handleSendMessage}>send</button>
       </label>
-      {todos.map((item) => (
-        <div>{item.Title}</div>
-      ))}
     </>
   );
 }

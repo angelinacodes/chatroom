@@ -9,10 +9,29 @@ import (
 	"github.com/gorilla/websocket"
 )
 
+type elevatorState struct {
+	Id int64 
+	AtFloor int64
+	Occupents []int64 //filled with user ID
+}
+
+// type user struct {
+// 	Id int64
+// 	InElevator int64 //elevator id or empty
+// 	AtFloor int64 //floor number or empty when in elevator
+// }
+
+type Store struct {
+	Clients   []*websocket.Conn
+    Users     map[string]bool
+    Elevators []elevatorState
+}
+
 var (
-	store = map[string]interface{}{
-		"clients": []*websocket.Conn{},
-		"users": make(map[string]bool),
+	store = Store{
+		Clients: []*websocket.Conn{},
+		Users: make(map[string]bool),
+		Elevators: make([]elevatorState, 4),
 	}
 	mu sync.Mutex
 )
@@ -30,17 +49,17 @@ func handleWs(w http.ResponseWriter, r *http.Request) {
 
 	// add the new client
 	mu.Lock()
-	currentClients := store["clients"].([]*websocket.Conn)
-	store["clients"] = append(currentClients, conn)
+	currentClients := store.Clients
+	store.Clients = append(currentClients, conn)
 	mu.Unlock()
 
 	defer func() {
 		//remove on disconnect (this runs when ws connect is disconnected on client's end?)
 		mu.Lock()
-		currentClients := store["clients"].([]*websocket.Conn)
+		currentClients := store.Clients
 		for i, c := range currentClients {
 			if(c == conn){
-				store["clients"] = append(currentClients[:i], currentClients[i+1:]...)
+				store.Clients = append(currentClients[:i], currentClients[i+1:]...)
 				break
 			}
 		}
@@ -55,7 +74,7 @@ func handleWs(w http.ResponseWriter, r *http.Request) {
 			break
 		}
 		mu.Lock()
-		clients := store["clients"].([]*websocket.Conn)
+		clients := store.Clients
 		mu.Unlock()
 
 		for _, client := range clients {
@@ -71,12 +90,12 @@ func handleAddUser(w http.ResponseWriter, r *http.Request) {
 	json.NewDecoder(r.Body).Decode(&body) 
 
 	mu.Lock()
-	currentUsers := store["users"].(map[string]bool)
+	currentUsers := store.Users
 	nameToCheck := body["name"]
 	_, exists := currentUsers[nameToCheck]
 	if !exists {
 		currentUsers[nameToCheck] = true
-		store["users"] = currentUsers
+		store.Users = currentUsers
 	}
 	mu.Unlock()
 
@@ -88,10 +107,34 @@ func handleAddUser(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+func handleGetElevators(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Access-Control-Allow-Origin", "*")
+
+	mu.Lock()
+	elevators := store.Elevators
+	mu.Unlock()
+
+	json.NewEncoder(w).Encode(map[string][]elevatorState{"elevators": elevators})
+
+}
+
+func handleGetUsers (w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Access-Control-Allow-Origin", "*")
+
+	mu.Lock()
+	users := store.Users
+	mu.Unlock()
+
+	json.NewEncoder(w).Encode(map[string]map[string]bool{"users": users})
+
+}
+
 func main() {
     http.HandleFunc("/", handleHome)
 	http.HandleFunc("/ws", handleWs)
 	http.HandleFunc("/user/new", handleAddUser)
+	http.HandleFunc("/elevators", handleGetElevators)
+	http.HandleFunc("/users", handleGetUsers)
 
     fmt.Println("Server running on http://localhost:8080")
     http.ListenAndServe(":8080", nil)
